@@ -1,66 +1,84 @@
-function showSection(sectionId) {
-  const sections = document.querySelectorAll(".page-section");
-
-  sections.forEach(section => {
-    section.classList.remove("active");
-  });
-
-  document.getElementById(sectionId).classList.add("active");
-}
-
+// ================= DARK / LIGHT THEME =================
 function toggleTheme() {
   document.body.classList.toggle("dark");
 
+  const themeIcon = document.getElementById("themeIcon");
+
   if (document.body.classList.contains("dark")) {
     localStorage.setItem("theme", "dark");
+
+    if (themeIcon) {
+      themeIcon.textContent = "☀️";
+      themeIcon.title = "Switch to light mode";
+    }
   } else {
     localStorage.setItem("theme", "light");
+
+    if (themeIcon) {
+      themeIcon.textContent = "🌙";
+      themeIcon.title = "Switch to dark mode";
+    }
   }
 }
 
+// ================= APPLY SAVED THEME =================
 window.onload = function () {
   const savedTheme = localStorage.getItem("theme");
+  const themeIcon = document.getElementById("themeIcon");
 
   if (savedTheme === "dark") {
     document.body.classList.add("dark");
+
+    if (themeIcon) {
+      themeIcon.textContent = "☀️";
+      themeIcon.title = "Switch to light mode";
+    }
+  } else {
+    if (themeIcon) {
+      themeIcon.textContent = "🌙";
+      themeIcon.title = "Switch to dark mode";
+    }
   }
 
-  loadChart();
+  loadEmptyChart();
 };
 
-function loadChart() {
+// ================= EMPTY CHART FIRST =================
+let sensorChart = null;
+
+function loadEmptyChart() {
   const chartCanvas = document.getElementById("sensorChart");
 
   if (!chartCanvas) return;
 
   const ctx = chartCanvas.getContext("2d");
 
-  new Chart(ctx, {
+  sensorChart = new Chart(ctx, {
     type: "line",
     data: {
-      labels: ["10:00", "10:05", "10:10", "10:15", "10:20", "10:25"],
+      labels: [],
       datasets: [
         {
           label: "Temperature",
-          data: [30, 31, 30, 32, 33, 31],
+          data: [],
           borderWidth: 2,
           tension: 0.4
         },
         {
           label: "Humidity",
-          data: [75, 76, 74, 78, 80, 77],
+          data: [],
           borderWidth: 2,
           tension: 0.4
         },
         {
           label: "Sound",
-          data: [65, 70, 120, 80, 75, 130],
+          data: [],
           borderWidth: 2,
           tension: 0.4
         },
         {
           label: "Light",
-          data: [18, 15, 10, 22, 19, 20],
+          data: [],
           borderWidth: 2,
           tension: 0.4
         }

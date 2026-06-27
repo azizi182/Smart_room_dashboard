@@ -1,21 +1,40 @@
 <?php
-// Later you can add session and database connection here
+session_start();
+require_once "api/db.php";
 
-$userName = "Irfan";
-$deviceId = "ESP32_ROOM_01";
+if (!isset($_SESSION["user_id"])) {
+    header("Location: login.php");
+    exit();
+}
 
-// Dummy latest sensor data first
-$temperature = 30;
-$humidity = 75;
-$soundStatus = "Quiet";
-$soundValue = 65;
-$lightStatus = "Normal Light";
-$ldrValue = 18;
-$irStatus = "No Object";
-$irValue = 1;
-$warningCount = 1;
-$buzzerStatus = "OFF";
-$systemStatus = "Normal";
+$userId = $_SESSION["user_id"];
+$userName = $_SESSION["user_name"];
+
+// User must select device first
+if (!isset($_GET["device_id"]) || empty($_GET["device_id"])) {
+    header("Location: devices.php");
+    exit();
+}
+
+$deviceId = $_GET["device_id"];
+
+// Check device belongs to current logged-in user
+$stmt = $conn->prepare("
+    SELECT * FROM devices
+    WHERE device_id = :device_id
+    AND user_id = :user_id
+");
+
+$stmt->bindParam(":device_id", $deviceId);
+$stmt->bindParam(":user_id", $userId);
+$stmt->execute();
+
+$device = $stmt->fetch(PDO::FETCH_ASSOC);
+
+if (!$device) {
+    header("Location: devices.php");
+    exit();
+}
 ?>
 
 <!DOCTYPE html>
@@ -23,91 +42,546 @@ $systemStatus = "Normal";
 <head>
   <meta charset="UTF-8">
   <title>Dashboard | Smart Room System</title>
-  <link rel="stylesheet" href="style.css">
 
   <!-- Chart.js -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+  <style>
+    :root {
+      --bg-main: #f4f7fb;
+      --bg-card: #ffffff;
+      --bg-sidebar: #111827;
+      --bg-sidebar-hover: #1f2937;
+      --text-main: #111827;
+      --text-muted: #6b7280;
+      --text-sidebar: #ffffff;
+      --border-color: #e5e7eb;
+      --primary: #2563eb;
+      --success: #16a34a;
+      --warning: #f59e0b;
+      --danger: #dc2626;
+      --shadow: rgba(0, 0, 0, 0.08);
+    }
+
+    body.dark {
+      --bg-main: #0f172a;
+      --bg-card: #1e293b;
+      --bg-sidebar: #020617;
+      --bg-sidebar-hover: #1e293b;
+      --text-main: #f8fafc;
+      --text-muted: #cbd5e1;
+      --text-sidebar: #ffffff;
+      --border-color: #334155;
+      --primary: #60a5fa;
+      --success: #22c55e;
+      --warning: #fbbf24;
+      --danger: #f87171;
+      --shadow: rgba(0, 0, 0, 0.35);
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font-family: Arial, sans-serif;
+      background: var(--bg-main);
+      color: var(--text-main);
+      transition: 0.3s ease;
+    }
+
+    .layout {
+      display: flex;
+      min-height: 100vh;
+    }
+
+    .sidebar {
+      width: 250px;
+      background: var(--bg-sidebar);
+      color: var(--text-sidebar);
+      padding: 24px 18px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+
+    .sidebar h2 {
+      margin: 0 0 30px;
+      font-size: 24px;
+      letter-spacing: 0.5px;
+    }
+
+    .sidebar nav {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .sidebar nav a {
+      color: var(--text-sidebar);
+      text-decoration: none;
+      padding: 12px 14px;
+      border-radius: 10px;
+      transition: 0.2s;
+      font-size: 15px;
+    }
+
+    .sidebar nav a:hover,
+    .sidebar nav a.active-link {
+      background: var(--bg-sidebar-hover);
+    }
+
+    .theme-area {
+      margin-top: 30px;
+    }
+
+    .theme-toggle {
+      width: 76px;
+      height: 38px;
+      border: none;
+      border-radius: 999px;
+      background: #334155;
+      padding: 4px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      transition: 0.3s ease;
+      position: relative;
+    }
+
+    .theme-toggle .toggle-circle {
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      background: #ffffff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 15px;
+      transition: 0.3s ease;
+      box-shadow: 0 4px 10px rgba(0,0,0,0.25);
+    }
+
+    body.dark .theme-toggle {
+      background: #2563eb;
+    }
+
+    body.dark .theme-toggle .toggle-circle {
+      transform: translateX(38px);
+    }
+
+    .main-content {
+      flex: 1;
+      padding: 28px;
+    }
+
+    .back-link {
+      color: var(--primary);
+      text-decoration: none;
+      font-weight: bold;
+      font-size: 14px;
+      display: inline-block;
+      margin-bottom: 18px;
+    }
+
+    .back-link:hover {
+      text-decoration: underline;
+    }
+
+    .topbar {
+      background: var(--bg-card);
+      padding: 24px;
+      border-radius: 18px;
+      box-shadow: 0 8px 20px var(--shadow);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 24px;
+      border: 1px solid var(--border-color);
+      gap: 16px;
+    }
+
+    .topbar h1 {
+      margin: 0;
+      font-size: 28px;
+    }
+
+    .topbar p {
+      margin: 8px 0 0;
+      color: var(--text-muted);
+    }
+
+    .device-info {
+      margin-top: 10px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    .device-badge {
+      display: inline-block;
+      padding: 8px 12px;
+      border-radius: 999px;
+      background: rgba(37, 99, 235, 0.12);
+      color: var(--primary);
+      font-size: 13px;
+      font-weight: bold;
+    }
+
+    .status {
+      padding: 10px 14px;
+      border-radius: 999px;
+      font-size: 14px;
+      font-weight: bold;
+      white-space: nowrap;
+    }
+
+    .status.normal {
+      background: rgba(22, 163, 74, 0.12);
+      color: var(--success);
+    }
+
+    .cards {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 20px;
+      margin-bottom: 24px;
+    }
+
+    .card {
+      background: var(--bg-card);
+      border-radius: 18px;
+      padding: 22px;
+      box-shadow: 0 8px 20px var(--shadow);
+      border: 1px solid var(--border-color);
+      transition: 0.2s;
+      min-height: 135px;
+    }
+
+    .card:hover {
+      transform: translateY(-4px);
+    }
+
+    .card h3 {
+      margin: 0 0 12px;
+      font-size: 16px;
+      color: var(--text-muted);
+    }
+
+    .card .value {
+      font-size: 26px;
+      font-weight: bold;
+      margin: 0 0 8px;
+      color: var(--text-main);
+      word-break: break-word;
+    }
+
+    .card span {
+      color: var(--text-muted);
+      font-size: 14px;
+    }
+
+    .warning-card {
+      border-left: 5px solid var(--warning);
+    }
+
+    .chart-box,
+    .table-box {
+      background: var(--bg-card);
+      border-radius: 18px;
+      padding: 24px;
+      box-shadow: 0 8px 20px var(--shadow);
+      border: 1px solid var(--border-color);
+      margin-bottom: 24px;
+    }
+
+    .chart-box {
+      height: 420px;
+    }
+
+    .chart-header,
+    .table-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 14px;
+      margin-bottom: 12px;
+    }
+
+    .chart-header h2,
+    .table-header h2 {
+      margin: 0;
+    }
+
+    .chart-control,
+    .table-control {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      color: var(--text-muted);
+      font-size: 14px;
+      flex-wrap: wrap;
+    }
+
+    .chart-control input {
+      width: 150px;
+    }
+
+    .table-control select {
+      padding: 9px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border-color);
+      background: var(--bg-main);
+      color: var(--text-main);
+      outline: none;
+    }
+
+    .small-muted {
+      color: var(--text-muted);
+      font-size: 14px;
+      margin: 6px 0 0;
+    }
+
+    canvas {
+      max-height: 280px;
+    }
+
+    .table-responsive {
+      overflow-x: auto;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 14px;
+      min-width: 850px;
+    }
+
+    th,
+    td {
+      padding: 13px;
+      text-align: left;
+      border-bottom: 1px solid var(--border-color);
+      color: var(--text-main);
+    }
+
+    th {
+      color: var(--text-muted);
+      font-size: 14px;
+    }
+
+    td {
+      font-size: 14px;
+    }
+
+    .status-label {
+      display: inline-block;
+      padding: 6px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: bold;
+    }
+
+    .status-normal {
+      background: rgba(22, 163, 74, 0.12);
+      color: var(--success);
+    }
+
+    .status-warning {
+      background: rgba(245, 158, 11, 0.15);
+      color: var(--warning);
+    }
+
+    @media (max-width: 1100px) {
+      .cards {
+        grid-template-columns: repeat(2, 1fr);
+      }
+    }
+
+    @media (max-width: 768px) {
+      .layout {
+        flex-direction: column;
+      }
+
+      .sidebar {
+        width: 100%;
+      }
+
+      .topbar {
+        flex-direction: column;
+        align-items: flex-start;
+      }
+
+      .main-content {
+        padding: 18px;
+      }
+
+      .chart-header,
+      .table-header {
+        flex-direction: column;
+        align-items: flex-start;
+      }
+    }
+
+    @media (max-width: 700px) {
+      .cards {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
 </head>
+
 <body>
 
-  <div class="layout">
+<div class="layout">
 
-    <!-- Sidebar -->
-    <aside class="sidebar">
+  <!-- Sidebar -->
+  <aside class="sidebar">
+    <div>
       <h2>Smart Room</h2>
 
       <nav>
-        <a href="#" onclick="showSection('dashboard')">Dashboard</a>
-        <a href="#" onclick="showSection('settings')">Settings</a>
-        <a href="#" onclick="showSection('profile')">User Profile</a>
-        <a href="login.php">Logout</a>
+        <a href="devices.php">Devices</a>
+        <a href="dashboard.php?device_id=<?php echo urlencode($deviceId); ?>" class="active-link">Dashboard</a>
+        <a href="settings.php?device_id=<?php echo urlencode($deviceId); ?>">Settings</a>
+        <a href="profile.php">User Profile</a>
+        <a href="logout.php">Logout</a>
       </nav>
+    </div>
 
-      <button class="theme-btn" onclick="toggleTheme()">Dark / Light</button>
-    </aside>
+    <div class="theme-area">
+      <button class="theme-toggle" onclick="toggleTheme()" id="themeToggle" title="Toggle theme">
+        <span class="toggle-circle" id="themeIcon">🌙</span>
+      </button>
+    </div>
+  </aside>
 
-    <!-- Main Content -->
-    <main class="main-content">
+  <!-- Main Content -->
+  <main class="main-content">
 
-      <!-- Dashboard Section -->
-      <section id="dashboard" class="page-section active">
-        <div class="topbar">
+    <a href="devices.php" class="back-link">← Back to Devices</a>
+
+    <section class="page-section active">
+
+      <div class="topbar">
+        <div>
+          <h1>Main Dashboard</h1>
+
+          <p>
+            Welcome, <?php echo htmlspecialchars($userName); ?>.
+            Real-time monitoring for selected IoT device.
+          </p>
+
+          <div class="device-info">
+            <span class="device-badge">
+              Device ID: <?php echo htmlspecialchars($device["device_id"]); ?>
+            </span>
+
+            <span class="device-badge">
+              Name: <?php echo htmlspecialchars($device["device_name"]); ?>
+            </span>
+
+            <span class="device-badge">
+              Location: <?php echo htmlspecialchars($device["location"]); ?>
+            </span>
+          </div>
+        </div>
+
+        <span class="status normal" id="topSystemStatus">Waiting for Device Data</span>
+      </div>
+
+      <!-- 3x3 Sensor Cards -->
+      <div class="cards">
+
+        <div class="card">
+          <h3>Temperature</h3>
+          <p class="value" id="temperatureValue">-- °C</p>
+          <span>DHT11 temperature reading</span>
+        </div>
+
+        <div class="card">
+          <h3>Humidity</h3>
+          <p class="value" id="humidityValue">-- %</p>
+          <span>DHT11 humidity reading</span>
+        </div>
+
+        <div class="card">
+          <h3>LDR Sensor</h3>
+          <p class="value" id="lightStatusValue">Waiting</p>
+          <span id="lightValue">Light Value: --</span>
+        </div>
+
+        <div class="card">
+          <h3>Active IR Sensor</h3>
+          <p class="value" id="irStatusValue">Waiting</p>
+          <span id="irValue">IR Value: --</span>
+        </div>
+
+        <div class="card">
+          <h3>Microphone Sensor</h3>
+          <p class="value" id="soundStatusValue">Waiting</p>
+          <span id="soundValue">Sound Value: --</span>
+        </div>
+
+        <div class="card warning-card">
+          <h3>System Status</h3>
+          <p class="value" id="systemStatusValue">Waiting</p>
+          <span id="warningCountValue">Warning Count: -- / 5</span>
+        </div>
+
+        <div class="card">
+          <h3>Buzzer</h3>
+          <p class="value" id="buzzerValue">--</p>
+          <span>Turns ON when warning limit is reached</span>
+        </div>
+
+        <div class="card">
+          <h3>Last Update</h3>
+          <p class="value" id="lastUpdateValue" style="font-size:18px;">--</p>
+          <span>Latest sensor data time</span>
+        </div>
+
+        <div class="card">
+          <h3>Total Records</h3>
+          <p class="value" id="recordCountValue">--</p>
+          <span>Records loaded in dashboard</span>
+        </div>
+
+      </div>
+
+      <!-- Chart -->
+      <div class="chart-box">
+        <div class="chart-header">
           <div>
-            <h1>Main Dashboard</h1>
-            <p>Welcome, <?php echo $userName; ?>. Real-time monitoring for your IoT sensors.</p>
+            <h2>Sensor Line Chart</h2>
+            <<p class="small-muted">Line chart shows all sensor records from the database.</p>
           </div>
 
-          <span class="status normal">Device Connected</span>
+          <div class="chart-control">
+  <strong>All records trend</strong>
+</div>
         </div>
 
-        <div class="cards">
+        <canvas id="sensorChart"></canvas>
+      </div>
 
-          <div class="card">
-            <h3>DHT11 Sensor</h3>
-            <p class="value"><?php echo $temperature; ?>°C</p>
-            <span>Humidity: <?php echo $humidity; ?>%</span>
-          </div>
-
-          <div class="card">
-            <h3>LDR Sensor</h3>
-            <p class="value"><?php echo $lightStatus; ?></p>
-            <span>Light Value: <?php echo $ldrValue; ?></span>
-          </div>
-
-          <div class="card">
-            <h3>Active IR Sensor</h3>
-            <p class="value"><?php echo $irStatus; ?></p>
-            <span>IR Value: <?php echo $irValue; ?></span>
-          </div>
-
-          <div class="card">
-            <h3>Microphone Sensor</h3>
-            <p class="value"><?php echo $soundStatus; ?></p>
-            <span>AO Value: <?php echo $soundValue; ?></span>
-          </div>
-
-          <div class="card warning-card">
-            <h3>System Status</h3>
-            <p class="value"><?php echo $systemStatus; ?></p>
-            <span>Warning Count: <?php echo $warningCount; ?> / 5</span>
-          </div>
-
-          <div class="card">
-            <h3>Buzzer</h3>
-            <p class="value"><?php echo $buzzerStatus; ?></p>
-            <span>Turns ON when 3 warnings detected</span>
-          </div>
-
-        </div>
-
-        <div class="chart-box">
-          <h2>Sensor Line Chart</h2>
-          <canvas id="sensorChart"></canvas>
-        </div>
-
-        <div class="table-box">
+      <!-- Table -->
+      <div class="table-box">
+        <div class="table-header">
           <h2>Latest Sensor Records</h2>
 
+          <div class="table-control">
+            <label for="statusFilter">Filter Status:</label>
+            <select id="statusFilter">
+              <option value="ALL">All</option>
+              <option value="NORMAL">Normal</option>
+              <option value="WARNING">Warning</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="table-responsive">
           <table>
             <thead>
               <tr>
@@ -120,146 +594,282 @@ $systemStatus = "Normal";
                 <th>Status</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody id="sensorTableBody">
               <tr>
-                <td>10:00 AM</td>
-                <td>30°C</td>
-                <td>75%</td>
-                <td>Quiet</td>
-                <td>Normal</td>
-                <td>No Object</td>
-                <td>Normal</td>
-              </tr>
-              <tr>
-                <td>10:05 AM</td>
-                <td>31°C</td>
-                <td>78%</td>
-                <td>Loud</td>
-                <td>Dark</td>
-                <td>Detected</td>
-                <td>Warning</td>
+                <td colspan="7">No sensor data available yet for this device.</td>
               </tr>
             </tbody>
           </table>
         </div>
-      </section>
+      </div>
 
-      <!-- Settings Section -->
-      <section id="settings" class="page-section">
-        <h1>Device Settings</h1>
-        <p>Set threshold and configuration for each sensor</p>
+    </section>
 
-        <form action="#" method="POST">
-          <div class="settings-grid">
+  </main>
+</div>
 
-            <div class="settings-card">
-              <h3>DHT11 Threshold</h3>
+<script>
+  const DEVICE_ID = "<?php echo htmlspecialchars($deviceId); ?>";
 
-              <label>Temperature Limit °C</label>
-              <input type="number" name="temp_limit" value="35">
+  let sensorChart = null;
+  let latestTableData = [];
 
-              <label>Humidity Limit %</label>
-              <input type="number" name="humidity_limit" value="80">
-            </div>
+  function toggleTheme() {
+    document.body.classList.toggle("dark");
 
-            <div class="settings-card">
-              <h3>Microphone Threshold</h3>
+    const icon = document.getElementById("themeIcon");
 
-              <label>Sound AO Limit</label>
-              <input type="number" name="sound_limit" value="77">
+    if (document.body.classList.contains("dark")) {
+      localStorage.setItem("theme", "dark");
+      icon.textContent = "☀️";
+    } else {
+      localStorage.setItem("theme", "light");
+      icon.textContent = "🌙";
+    }
+  }
 
-              <label>Sound Alert</label>
-              <select name="sound_alert">
-                <option>Enable</option>
-                <option>Disable</option>
-              </select>
-            </div>
+  window.onload = function () {
+    const savedTheme = localStorage.getItem("theme");
+    const icon = document.getElementById("themeIcon");
 
-            <div class="settings-card">
-              <h3>LDR Threshold</h3>
+    if (savedTheme === "dark") {
+      document.body.classList.add("dark");
+      icon.textContent = "☀️";
+    } else {
+      icon.textContent = "🌙";
+    }
 
-              <label>Dark Limit</label>
-              <input type="number" name="ldr_limit" value="11">
+    loadEmptyChart();
+    loadSensorData();
 
-              <label>Light Alert</label>
-              <select name="light_alert">
-                <option>Enable</option>
-                <option>Disable</option>
-              </select>
-            </div>
+    document.getElementById("statusFilter").addEventListener("change", function () {
+      updateTable(latestTableData);
+    });
 
-            <div class="settings-card">
-              <h3>IR Sensor</h3>
+    // Auto refresh every 5 seconds
+    setInterval(loadSensorData, 5000);
+  };
 
-              <label>Object Detection Alert</label>
-              <select name="ir_alert">
-                <option>Enable</option>
-                <option>Disable</option>
-              </select>
+  function loadEmptyChart() {
+    const chartCanvas = document.getElementById("sensorChart");
 
-              <label>IR Logic</label>
-              <select name="ir_logic">
-                <option>LOW = Object Detected</option>
-                <option>HIGH = Object Detected</option>
-              </select>
-            </div>
+    if (!chartCanvas) return;
 
-            <div class="settings-card">
-              <h3>Device Configuration</h3>
+    const ctx = chartCanvas.getContext("2d");
 
-              <label>Device ID</label>
-              <input type="text" name="device_id" value="<?php echo $deviceId; ?>">
+    sensorChart = new Chart(ctx, {
+      type: "line",
+      data: {
+        labels: [],
+        datasets: [
+          {
+            label: "Temperature",
+            data: [],
+            borderWidth: 2,
+            tension: 0.4
+          },
+          {
+            label: "Humidity",
+            data: [],
+            borderWidth: 2,
+            tension: 0.4
+          },
+          {
+            label: "Sound",
+            data: [],
+            borderWidth: 2,
+            tension: 0.4
+          },
+          {
+            label: "Light",
+            data: [],
+            borderWidth: 2,
+            tension: 0.4
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        animation: false,
+        plugins: {
+          legend: {
+            position: "bottom"
+          }
+        },
+        scales: {
+          y: {
+            beginAtZero: true
+          }
+        }
+      }
+    });
+  }
 
-              <label>Upload Interval Seconds</label>
-              <input type="number" name="upload_interval" value="5">
-            </div>
+  function loadSensorData() {
+    fetch("api/get_sensor_data.php?device_id=" + encodeURIComponent(DEVICE_ID))
+      .then(response => response.json())
+      .then(data => {
+        console.log(data);
 
-            <div class="settings-card">
-              <h3>Buzzer Setting</h3>
+        if (data.status !== "success") {
+          console.log(data.message);
+          return;
+        }
 
-              <label>Warning Count Required</label>
-              <input type="number" name="warning_count" value="3">
+        if (!data.latest) {
+          return;
+        }
 
-              <label>Buzzer Status</label>
-              <select name="buzzer_status">
-                <option>Enable</option>
-                <option>Disable</option>
-              </select>
-            </div>
+        const latest = data.latest;
 
-          </div>
+        latestTableData = data.table_history || [];
 
-          <button type="submit" class="save-btn">Save Settings</button>
-        </form>
-      </section>
+        document.getElementById("temperatureValue").textContent =
+          latest.temperature + " °C";
 
-      <!-- Profile Section -->
-      <section id="profile" class="page-section">
-        <h1>User Profile</h1>
-        <p>Manage your account information</p>
+        document.getElementById("humidityValue").textContent =
+          latest.humidity + " %";
 
-        <form action="#" method="POST" class="profile-card">
-          <div class="avatar">I</div>
+        document.getElementById("lightStatusValue").textContent =
+          latest.light_status;
 
-          <label>Full Name</label>
-          <input type="text" name="name" value="M Irfan">
+        document.getElementById("lightValue").textContent =
+          "Light Value: " + latest.light_value;
 
-          <label>Email</label>
-          <input type="email" name="email" value="irfan@example.com">
+        document.getElementById("irStatusValue").textContent =
+          latest.ir_status;
 
-          <label>Role</label>
-          <input type="text" name="role" value="System Admin">
+        document.getElementById("irValue").textContent =
+          "IR Value: " + latest.ir_value;
 
-          <label>Device Assigned</label>
-          <input type="text" name="device_id" value="<?php echo $deviceId; ?>">
+        document.getElementById("soundStatusValue").textContent =
+          latest.sound_status;
 
-          <button type="submit" class="save-btn">Update Profile</button>
-        </form>
-      </section>
+        document.getElementById("soundValue").textContent =
+          "Sound Value: " + latest.sound_ao;
 
-    </main>
-  </div>
+        document.getElementById("systemStatusValue").textContent =
+          latest.system_status;
 
-  <script src="script.js"></script>
+        document.getElementById("warningCountValue").textContent =
+          "Warning Count: " + latest.warning_count + " / 5";
+
+        document.getElementById("buzzerValue").textContent =
+          latest.buzzer_status;
+
+        document.getElementById("lastUpdateValue").textContent =
+          latest.created_at;
+
+        // This now shows all records in database
+        document.getElementById("recordCountValue").textContent =
+          data.total_records;
+
+        document.getElementById("topSystemStatus").textContent =
+          latest.system_status;
+
+        updateTopStatusStyle(latest.system_status);
+
+        // Chart uses all database data
+        updateChart(data.chart_history || []);
+
+        // Table uses latest 10 only
+        updateTable(latestTableData);
+      })
+      .catch(error => {
+        console.log("Error loading sensor data:", error);
+      });
+  }
+
+  function updateTopStatusStyle(status) {
+    const topStatus = document.getElementById("topSystemStatus");
+
+    topStatus.classList.remove("normal");
+
+    if (status === "WARNING") {
+      topStatus.style.background = "rgba(245, 158, 11, 0.15)";
+      topStatus.style.color = "var(--warning)";
+    } else {
+      topStatus.style.background = "rgba(22, 163, 74, 0.12)";
+      topStatus.style.color = "var(--success)";
+    }
+  }
+
+  function updateChart(history) {
+    if (!sensorChart || !history) return;
+
+    const labels = history.map(row => row.created_at);
+    const temperature = history.map(row => parseFloat(row.temperature));
+    const humidity = history.map(row => parseFloat(row.humidity));
+    const sound = history.map(row => parseInt(row.sound_ao));
+    const light = history.map(row => parseInt(row.light_value));
+
+    sensorChart.data.labels = labels;
+    sensorChart.data.datasets[0].data = temperature;
+    sensorChart.data.datasets[1].data = humidity;
+    sensorChart.data.datasets[2].data = sound;
+    sensorChart.data.datasets[3].data = light;
+
+    sensorChart.update();
+  }
+
+  function updateTable(history) {
+    const tableBody = document.getElementById("sensorTableBody");
+    const selectedStatus = document.getElementById("statusFilter").value;
+
+    if (!history || history.length === 0) {
+      tableBody.innerHTML = `
+        <tr>
+          <td colspan="7">No sensor data available yet for this device.</td>
+        </tr>
+      `;
+      return;
+    }
+
+    let tableData = [...history];
+
+    if (selectedStatus !== "ALL") {
+      tableData = tableData.filter(row => row.system_status === selectedStatus);
+    }
+
+    if (tableData.length === 0) {
+      tableBody.innerHTML = `
+        <tr>
+          <td colspan="7">No records found for selected status.</td>
+        </tr>
+      `;
+      return;
+    }
+
+    let rows = "";
+
+    tableData.forEach(row => {
+      let statusClass = "status-normal";
+
+      if (row.system_status === "WARNING") {
+        statusClass = "status-warning";
+      }
+
+      rows += `
+        <tr>
+          <td>${row.created_at}</td>
+          <td>${row.temperature} °C</td>
+          <td>${row.humidity} %</td>
+          <td>${row.sound_status} (${row.sound_ao})</td>
+          <td>${row.light_status} (${row.light_value})</td>
+          <td>${row.ir_status} (${row.ir_value})</td>
+          <td>
+            <span class="status-label ${statusClass}">
+              ${row.system_status}
+            </span>
+          </td>
+        </tr>
+      `;
+    });
+
+    tableBody.innerHTML = rows;
+  }
+</script>
+
 </body>
 </html>
